@@ -1,0 +1,437 @@
+% Öğreterek Öğrenmek: IEEE konferans şablonu, tek sütun. Derleme: tectonic main.tex
+\documentclass[conference,onecolumn,11pt]{IEEEtran}
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setmainlanguage{turkish}
+\setmainfont{texgyretermes}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic,SmallCapsFont=LibertinusSerif-Regular.otf,SmallCapsFeatures={Letters=SmallCaps,Language=Turkish}]
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{cite}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xurl}
+\emergencystretch=1.5em
+\usepackage{placeins}
+
+\renewcommand{\IEEEkeywordsname}{Anahtar Kelimeler}
+\graphicspath{{sekiller/}}
+
+% Yöntem adları
+\newcommand{\grpo}{GRPO}
+\newcommand{\rltr}{RLTR}
+\newcommand{\fixed}{RLTR-Fixed}
+\newcommand{\cltr}{CLTR}
+\newcommand{\cltra}{CLTR-$\alpha$0.1}
+\newcommand{\cltrpc}{CLTR-PC}
+\newcommand{\grpotr}{GRPO-TR}
+\newcommand{\anl}{$^{*}$}
+\newcommand{\GITHUB}{\url{https://github.com/firatfolcay/ogreterek-ogrenmek}}
+
+\begin{document}
+
+\title{Öğreterek Öğrenmek: Dondurulmuş Bir Öğrencinin Önekten Devam Başarısını Ödüllendiren GRPO Üzerine Kontrollü Bir İnceleme}
+
+\author{\IEEEauthorblockN{Fırat Fuat Olcay}
+\IEEEauthorblockA{Bilgisayar Mühendisliği Bölümü, Yıldız Teknik Üniversitesi, İstanbul}}
+
+\maketitle
+
+\begin{abstract}
+Bu çalışmada, büyük dil modellerinin pekiştirmeli öğrenmeyle eğitiminde kullanılan GRPO'ya bir ``öğretilebilirlik'' ödülü eklenmesi incelenmiştir: üretici modelin çıktısının ilk kısmını (öneki) gören, eğitilmeyen küçük bir öğrenci modeli bu önekten devam ederek doğru cevaba ulaşabiliyorsa çıktıya ek ödül verilir. Qwen3-1.7B üretici ve Qwen3-0.6B öğrenciyle, MATH veri kümesinin 2400 eğitim sorusu üzerinde altı yöntem üçer tohumla eğitilmiş ve MATH-500 test kümesinde soru başına 16 çıktıyla ölçülmüştür. Literatürdeki karşılığı olan RLTR ve ödevin birebir tanımı olan sabit önekli sürüm, ödülü iki farklı yoldan sömürmüştür: sabit önekte model çözümü kısaltıp cevabı öneğe taşımış (test doğruluğu eğitimsiz modele göre $-4{,}8$ puan), oransal önekte ise çıktıları uzatıp kesilen yanlış çözümlerden ödül toplamıştır. Bu sömürüleri kapatmak için öğrenci ödülünü yalnızca doğru ve cevabı öneğinde açık etmeyen çözümlere veren Koşullu Sızıntısız Öğretim Ödülü (CLTR) ve yanlış çözümlere kısmi kredi veren CLTR-PC önerilmiştir. CLTR ve CLTR-PC hiçbir tohumda sömürüye kaymamış ve test doğruluğunu eğitimsiz modele göre anlamlı biçimde artırmıştır ($+1{,}7$ ve $+1{,}3$ puan); ancak standart GRPO'nun ($+2{,}4$) gerisinde kalmıştır. CLTR-PC, ilk 384 tokenlık önekten sızıntısız aktarımda GRPO'yu anlamlı biçimde geçmiştir ($+2{,}4$ puan). Analiz, öğrenci ödülünün ek sinyalinin büyük kısmının zaten tamamen doğru çözülen gruplardan geldiğini ve öğrencinin önekten başarısının ağırlıklı olarak sorunun zorluğuyla belirlendiğini göstermektedir.
+\end{abstract}
+
+\begin{IEEEkeywords}
+pekiştirmeli öğrenme, GRPO, büyük dil modelleri, matematiksel akıl yürütme, ödül sömürüsü, aktarılabilirlik, öğreterek öğrenme
+\end{IEEEkeywords}
+
+\section{Giriş}
+
+Doğrulanabilir ödülle pekiştirmeli öğrenme (RLVR), büyük dil modellerinin matematiksel akıl yürütme becerisini geliştirmede yaygın bir yöntemdir. Bu yaklaşımın en çok kullanılan biçimlerinden biri, aynı soruya üretilen bir grup çıktının ödüllerini grup içinde karşılaştırarak avantaj hesaplayan Grup Göreli Politika Optimizasyonu'dur (GRPO)~\cite{shao2024grpo}. GRPO'da ödül genellikle yalnızca son cevabın doğruluğudur; akıl yürütmenin kendisinin anlaşılır, izlenebilir ya da başka bir model tarafından sürdürülebilir olup olmadığı ödüle yansımaz.
+
+``Öğreterek öğrenmek'' fikri bu boşluğu hedefler: bir çözüm, başka birinin onu okuyarak doğru sonuca ulaşabileceği kadar açıksa, o çözümü üreten model de daha sağlam bir akıl yürütme öğrenmiş olabilir. Bu projenin görev tanımı şudur: \emph{modelin çıktısının başlangıç $T$ tokenını gören öğrencinin devam ettiğinde doğru cevaba ulaşabildiği durumda o çıktıya ek puan veren GRPO'yu standart GRPO ile karşılaştırmak.} Aynı fikir, yakın zamanda RLTR~\cite{lee2026rltr} adıyla, öneğin çıktı uzunluğunun rastgele bir oranı olarak belirlendiği bir biçimde yayımlanmıştır. Bu nedenle çalışmanın amacı, yeni bir ödül fikri ortaya koymaktan çok, bu ödülün küçük ölçekte ve kontrollü koşullarda gerçekten ne öğrettiğini sınamak ve gözlenen zayıflıkları gideren bir sürüm önermektir.
+
+Çalışmanın katkıları şunlardır:
+\begin{itemize}
+  \item \textbf{Kontrollü yeniden üretim.} Standart GRPO, RLTR ve görev tanımındaki sabit önekli sürüm aynı model, veri, öğrenme oranı ve hesaplama bütçesiyle üçer tohumla eğitilmiş; farklar soru düzeyinde eşleştirilmiş bootstrap güven aralıklarıyla raporlanmıştır.
+  \item \textbf{Ödül sömürüsünün belgelenmesi.} Öğretilebilirlik ödülünün üç ayrı sömürü yolu gösterilmiştir: cevabı öneğe taşıma (sabit önek), çıktıyı uzatıp kesilen yanlış çözümlerden ödül toplama (oransal önek) ve sızıntı denetimi altında çözümü sıkıştırma.
+  \item \textbf{CLTR ve CLTR-PC.} Öğrenci ödülünü yalnızca doğru ve sızıntısız çözümlere veren Koşullu Sızıntısız Öğretim Ödülü (CLTR) ile tamamlanmış yanlış çözümlere kısmi kredi veren CLTR-PC önerilmiş; ikisinin de sömürüye kapalı olduğu ve test başarısını artırdığı gösterilmiştir.
+  \item \textbf{Olumsuz sonucun açıklanması.} Önerilen yöntemlerin doğrulukta standart GRPO'yu neden geçemediği; sinyalin hangi gruplardan geldiği, öğrenci başarısının sorunun zorluğuna bağımlılığı ve sızıntısız aktarımın değişimi üzerinden analiz edilmiştir.
+\end{itemize}
+
+Kod, yapılandırmalar, tüm koşuların günlükleri ve sonuç tabloları \GITHUB{} adresindedir.
+
+\section{İlgili Çalışmalar}
+
+\textbf{GRPO ve türevleri.} GRPO~\cite{shao2024grpo}, PPO'daki değer ağını kaldırıp aynı sorunun $G$ çıktısının ödüllerini grup içinde normalize ederek avantaj kestirir. DAPO~\cite{yu2025dapo} kaybı token düzeyinde ortalayarak uzun çıktıların etkisini dengeler; bu çalışmadaki uygulama TRL~\cite{vonwerra2020trl} kütüphanesinin DAPO kaybını kullanır.
+
+\textbf{Aktarım ve öğretilebilirlik ödülleri.} RLTR~\cite{lee2026rltr}, çıktının $\tau \sim U[0{,}3;\,0{,}9]$ oranındaki öneğini dondurulmuş bir alıcı modele verir ve alıcının doğru cevaba ulaşmasını ek ödül olarak kullanır; MATH-500'de standart RLVR'ye göre ortalama doğrulukta küçük (76,2 $\rightarrow$ 77,0), çoğunluk oyunda daha belirgin bir kazanç bildirir. RLTR'de önekte cevabın zaten görünüp görünmediğine yönelik bir denetim yoktur. REMuL~\cite{sivakumaran2026remul} konuşmacının izini birkaç noktada keserek dinleyici modellerin devam etmesini ve uyumunu ödüllendirir; amacı doğruluk değil sadakattir. Tandem eğitimi ve TRLVR~\cite{west2025tandem,jiao2026trlvr}, güçlü ve dondurulmuş zayıf modelin aynı çözümü dönüşümlü üretmesini sağlar. Prover--Verifier oyunları~\cite{kirchner2024pvg} küçük bir doğrulayıcının ikna olduğu doğru çözümleri ödüllendirir. Transfer utility çalışması~\cite{roytburg2026legibility}, zayıf modellerin kesilmiş akıl yürütme izleriyle başarısını ölçer ve en başarılı modellerin bu ölçütte en alt sıralarda olduğunu gösterir.
+
+\textbf{Önek tabanlı kredi atama.} PPPO~\cite{sun2025pppo} yalnızca önek tokenlarını günceller ve önekten çok sayıda devam örnekler; devam eden model politikanın kendisidir. VinePPO~\cite{kazemnejad2024vineppo} ara durumların değerini Monte Carlo devamlarıyla kestirir. Ters yönde, öğretmenin öğrencinin öneklerinden devam ettiği çalışmalar da vardır~\cite{ma2026prepopd,zhang2026spta,shen2026weak}.
+
+\textbf{Öğreterek öğrenme ve sızıntı.} LbT~\cite{ning2024lbt} öğreterek öğrenmeyi dil modellerine taşır; RLT~\cite{cetin2025rlt} çözümü verilmiş öğretmenin açıklamasını öğrencinin log-olasılığıyla ödüllendirir. İpucu ve öğretim ödüllerinde cevap sızıntısı bilinen bir sorundur: COGENT~\cite{shi2026cogent} ipucu ödülünde sızıntıyı süzer, pedagojik hizalama çalışması~\cite{dinucu2025pedagogy} öğrenci başarısı ile cevabı doğrudan vermeme arasında denge kurar, HintFork~\cite{huang2026hintfork} ipucunun katkısını ipuçlu ve ipuçsuz cevapları karşılaştırarak ölçer. Genel olarak vekil ödüllerin sömürülmesi ödül sömürüsü (reward hacking) olarak tanımlanmıştır~\cite{skalse2022hacking}. Bildiğimiz kadarıyla öğretilebilirlik ödülünün sızıntı ve doğruluk koşuluyla ayrıştırıldığı ve sömürü yollarının çok tohumlu olarak belgelendiği bir çalışma yoktur.
+
+\section{Yöntem}
+
+\subsection{Gösterim ve GRPO}
+
+Bir $x$ sorusu ve doğru cevabı $a^\star$ için üretici politika $\pi_\theta$, $G$ çıktı $y_1,\dots,y_G$ üretir. Doğruluk göstergesi $d_i \in \{0,1\}$, çıktının son \verb|\boxed{}| ifadesinin $a^\star$ ile sembolik olarak eşleşmesidir (Math-Verify~\cite{mathverify}). Her çıktı bir toplam ödül $r_i$ alır ve GRPO avantajı grup içinde hesaplanır:
+\begin{equation}
+  A_i = \frac{r_i - \operatorname{ort}(r_{1:G})}{\operatorname{ss}(r_{1:G}) + \epsilon}.
+\end{equation}
+Standart GRPO'da $r_i = d_i$'dir. Gruptaki tüm çıktılar aynı ödülü alırsa ($\operatorname{ss}=0$) grup öğrenme sinyali üretmez; bu oran ``sıfır varyanslı grup oranı'' olarak izlenmiştir.
+
+\subsection{Öğretilebilirlik ödülü}
+
+Dondurulmuş öğrenci modeli $S$, soruyu ve çıktının ilk $\ell_i$ tokenını ($y_{i,<\ell_i}$) görür ve buradan $K$ kez bağımsız olarak devam eder. Öğrenci başarısı
+\begin{equation}
+  s_i = \frac{1}{K}\sum_{k=1}^{K} \mathbb{1}\!\left[\, S\big(x, y_{i,<\ell_i}\big)^{(k)} \text{ doğru cevaba ulaşır} \right]
+\end{equation}
+olarak tanımlanır. Önek uzunluğu için iki seçenek incelenmiştir:
+\begin{itemize}
+  \item \textbf{Oransal önek} (RLTR): $\ell_i = \lfloor \tau_i |y_i| \rfloor$, $\tau_i \sim U[0{,}3;\,0{,}9]$, her çıktı için ayrı çekilir.
+  \item \textbf{Sabit önek} (görev tanımı): $\ell_i = \min(T, |y_i|)$, $T = 384$.
+\end{itemize}
+RLTR'nin ödülü $r_i = a\, d_i + \lambda\, s_i$ biçimindedir ve makaledeki ağırlıklar $a = 0{,}1$, $\lambda = 1{,}0$'dır. Bu ağırlıklarla oransal önekli yöntem \rltr{}, sabit önekli yöntem \fixed{} olarak adlandırılmıştır; iki yöntem arasındaki tek fark önek tanımıdır. Şekil~\ref{fig:akis} bir eğitim adımının genel akışını göstermektedir.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.95\linewidth]{sekil10_yontem_akisi.pdf}
+  \caption{Öğreterek öğrenme: bir eğitim adımının akışı. Üretici her soru için $G = 8$ çıktı üretir; doğruluk ödülü ile öneğinden devam eden dondurulmuş öğrencinin başarısı birleştirilir ve GRPO güncellemesi yalnızca üreticiye uygulanır.}
+  \label{fig:akis}
+\end{figure}
+
+\subsection{Cevap sızıntısı}
+
+Önek cevabı zaten içeriyorsa öğrenci akıl yürütmeyi sürdürmeden cevabı kopyalayabilir; bu durumda $s_i$ öğretilebilirliği değil cevabın erken yazılmasını ölçer. Bir önek şu durumlarda \emph{sızıntılı} sayılmıştır: (i) bir cevap bildirimi içeriyorsa (\verb|\boxed|, ``answer is'', ``final answer'', ``answer:'' kalıpları; bildirilen cevap yanlış olsa bile), ya da (ii) doğru cevabın değeri sorunun metninde geçmiyorken önekte geçiyorsa. Sızıntı göstergesi $z_i \in \{0,1\}$ ile gösterilir. Şekil~\ref{fig:onek} iki önek türünde sızıntının nasıl oluştuğunu örneklemektedir.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.95\linewidth]{sekil11_onek_sizinti.pdf}
+  \caption{Önek ve sızıntı. Öğrenci yalnızca turuncu bölümü görür. Sabit önekte model çözümü kısaltırsa cevap öneğin içine girer; oransal önekte cevabını erken yazıp ardından kontrol eden çözümler de sızıntılıdır.}
+  \label{fig:onek}
+\end{figure}
+
+\subsection{Önerilen yöntem: Koşullu Sızıntısız Öğretim Ödülü (CLTR)}
+
+\rltr{} ve \fixed{} ödülü, öğrenci başarısını üreticinin doğruluğundan ve sızıntıdan bağımsız olarak verir. Bölüm~\ref{sec:somuru}'de gösterileceği gibi bu iki bağımsızlık iki ayrı sömürüye yol açar. CLTR bunları iki koşulla kapatır: öğrenci ödülü yalnızca \emph{doğru} çözümlere verilir ve önek sızıntılıysa öğrenci ödülü sıfırdır:
+\begin{equation}
+  r_i^{\text{CLTR}} = a\, d_i + \lambda\, d_i\,(1 - z_i)\, s_i, \qquad a = \lambda = 1{,}0 .
+  \label{eq:cltr}
+\end{equation}
+Yanlış ya da kesilmiş çıktılar öğrenciye hiç gönderilmez. $a = \lambda$ olduğundan her doğru çözüm her yanlış çözümden yüksek ödül alır ($r \in [1,2]$ ve $r = 0$); öğrenci ödülü yalnızca doğru çözümler arasında ikincil bir sıralama sinyalidir. Yöntemin ilk sürümü RLTR'nin ağırlıklarını ($a = 0{,}1$) korumuştur; bu sürüm \cltra{} olarak raporlanmıştır.
+
+\subsection{Kısmi kredili CLTR (CLTR-PC)}
+
+GRPO'da sekiz çıktısının hepsi yanlış olan bir grup sinyal üretmez. \cltrpc{}, bu zor sorularda akıl yürütmesinin başı doğru olup sonradan hata yapan çözümleri öğrenci üzerinden ödüllendirmeyi amaçlar. Tamamlanmış (azami uzunlukta kesilmemiş) yanlış çözümler de öğrenciye gönderilir ve öğrenci ödülleri $\beta = 0{,}5$ ile çarpılır:
+\begin{equation}
+  r_i^{\text{PC}} =
+  \begin{cases}
+    1 + (1 - z_i)\, s_i, & d_i = 1,\\
+    \beta\, (1 - z_i)\, s_i, & d_i = 0 \text{ ve çıktı tamamlanmış},\\
+    0, & d_i = 0 \text{ ve çıktı kesilmiş}.
+  \end{cases}
+  \label{eq:pc}
+\end{equation}
+$\beta < 1$ olduğundan doğru çözümler her zaman yanlışlardan yüksek ödül alır; kesilmiş çıktılar ödül almadığından uzatma sömürüsü kapalı kalır. Şekil~\ref{fig:odul}, altı yöntemin dört çıktı türüne verdiği ödülü ve testte gözlenen davranışı özetlemektedir; her yöntemin ayrıntılı akış şeması Ek~\ref{app:semalar}'dadır.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.95\linewidth]{sekil12_kol_odulleri.pdf}
+  \caption{Yöntemlerin çıktı türüne göre toplam ödülü ve MATH-500 testinde gözlenen davranış. Kırmızı hücreler çıktı biçimiyle ucuzca yükseltilebilen, yani sömürüye açık ödüllerdir.}
+  \label{fig:odul}
+\end{figure}
+
+\section{Deney Düzeni}
+
+\subsection{Modeller ve veri}
+
+Üretici olarak Qwen3-1.7B, dondurulmuş öğrenci olarak Qwen3-0.6B~\cite{yang2025qwen3} kullanılmıştır; iki model de düşünme modu kapalı çalıştırılmıştır. Qwen2.5 ailesi, MATH-500 sorularının ilk kısmını görünce kalanını yüksek oranda birebir tamamladığı bildirildiği için~\cite{wu2025memorization} önekten devam etmeye dayanan bu çalışmada tercih edilmemiştir. Daha büyük bir öğrenci, 16~GB'lık tek bir GPU'da üretici, vLLM motoru ve öğrenci sunucusunun birlikte çalışmasına izin vermemiştir.
+
+Ana deney MATH~\cite{hendrycks2021math} üzerinde yapılmıştır. Eğitim bölmesinin 3--5 zorluk düzeyindeki soruları, test kümesiyle çakışanlar ve yinelenenler ayıklandıktan sonra sabit tohumla karıştırılmış; ilk 500 soru doğrulama kümesi, kalan 8388 soru eğitim havuzu olarak ayrılmıştır. Her koşu 150 adımda adım başına 16 farklı soru, toplam 2400 eğitim sorusu görür. Test için MATH-500~\cite{lightman2023verify} (500 soru) kullanılmıştır. Ön deney GSM8K~\cite{cobbe2021gsm8k} üzerinde yapılmıştır (Bölüm~\ref{sec:gsm8k}): 500 doğrulama, 6973 eğitim havuzu, 1319 test sorusu; her koşu 250 adımda 2000 eğitim sorusu görür.
+
+\subsection{Eğitim ayrıntıları}
+
+Tüm yöntemler aynı ayarlarla eğitilmiştir (Tablo~\ref{tab:ayar}). Eğitim TRL'nin GRPO uygulamasıyla, üretim vLLM~\cite{kwon2023vllm} ile yapılmıştır. Üretici LoRA~\cite{hu2021lora} ile güncellenir; öğrenci ayrı bir vLLM sunucusunda çalışır ve hiç güncellenmez. Öğrenme oranı yalnızca standart GRPO'da, tek tohumla ve önceden yazılmış bir kuralla seçilmiş ve diğer bütün yöntemlere aynen uygulanmıştır (Bölüm~\ref{sec:lr}).
+
+\begin{table}[t]
+  \centering
+  \caption{Eğitim ve değerlendirme ayarları (MATH deneyi).}
+  \label{tab:ayar}
+  \begin{tabular}{ll}
+    \toprule
+    Ayar & Değer \\
+    \midrule
+    Üretici / öğrenci & Qwen3-1.7B (LoRA, $r = \alpha = 32$, tüm izdüşüm katmanları) / Qwen3-0.6B (dondurulmuş) \\
+    Adım, soru/adım, çıktı/soru & 150, 16, $G = 8$ \\
+    Öğrenme oranı, ısınma & $3\cdot 10^{-5}$, 10 adım \\
+    Kayıp & DAPO (token düzeyi), $\epsilon = 0{,}2$, KL yok ($\beta = 0$), grup içi ölçekleme \\
+    Azami çıktı uzunluğu & eğitim 1536, değerlendirme 2048 token \\
+    Örnekleme sıcaklığı & 1,0 (üretici ve öğrenci) \\
+    Öğrenci denemesi & $K = 4$ (eğitim ve değerlendirme) \\
+    Önek & oransal $\tau \sim U[0{,}3;\,0{,}9]$ ya da sabit $T = 384$ \\
+    Tohumlar & 42, 43, 44 (yöntem başına üç bağımsız eğitim) \\
+    Donanım & tek NVIDIA RTX 5070 Ti (16~GB); koşu başına 2,5--3,5 saat \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Ölçütler}
+
+\begin{itemize}
+  \item \textbf{Doğruluk} (birincil): MATH-500'de soru başına 16, doğrulamada 4 çıktının doğruluk ortalaması.
+  \item \textbf{Maj@16}: 16 çıktının çoğunluk oyuyla verilen cevabın doğruluğu.
+  \item \textbf{Sızıntısız aktarım}: her sorunun ilk 4 çıktısı için öğrencinin $K = 4$ denemedeki başarısı, önek sızıntılıysa 0 sayılarak. İki önek türü raporlanmıştır: $\tau = 0{,}7$ oransal önek (R70) ve ilk 384 token (T384). Ham (sızıntı dahil) öğrenci başarısı, model cevabı erken yazarak yükseltebileceğinden tek başına yanıltıcıdır.
+  \item \textbf{Davranış ölçütleri}: ortalama çıktı uzunluğu, bitmeyen (2048 tokende kesilen) çıktı oranı, eğitimde sızıntı oranı ve sıfır varyanslı grup oranı.
+\end{itemize}
+
+\textbf{İstatistik.} Bir yöntemin sonucu üç tohumun ortalamasıdır. İki yöntem (ya da yöntem ile eğitimsiz model) arasındaki fark, aynı soruların tohum ortalamaları üzerinden 10\,000 yinelemeli soru düzeyinde eşleştirilmiş bootstrap~\cite{efron1993bootstrap} ile hesaplanmış \%95 güven aralığıyla verilmiştir; aralığı sıfırı içermeyen farklar \anl{} ile işaretlenmiştir. Ölçütler, beklentiler ve öğrenme oranı seçim kuralı sonuçlar görülmeden yazılmıştır.
+
+\section{Ön Deney: GSM8K}
+\label{sec:gsm8k}
+
+İlk deney, görev tanımını en doğrudan biçimde uygulayan \grpotr{} ile yapılmıştır: sabit önek $T = 128$, $r_i = d_i + 0{,}5\, s_i$; önek cevabı içeriyorsa cevaptan hemen önce kesilir. Ön ölçümde (Şekil~\ref{fig:onolcum}) öğrencinin önekten başarısı önek uzadıkça artmış ve kısa öneklerde öğrenci ödülünün grup içi farkının büyük kısmının öğrencinin örnekleme gürültüsünden geldiği görülmüştür; bu nedenle MATH deneyinde $K = 4$ deneme ve daha uzun önekler kullanılmıştır.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\linewidth]{sekil01_onolcum_onek_uzunlugu.pdf}
+  \caption{Eğitimsiz modeller için önek uzunluğuna göre öğrencinin önekten başarısı ve cevabı içeren önek oranı (doğrulama, 100 soru $\times$ 8 çıktı). Kesikli çizgi, öğrencinin öneksiz başarısıdır.}
+  \label{fig:onolcum}
+\end{figure}
+
+İlk GRPO denemesi, TRL'de varsayılan olarak açık gelen önem örneklemesi düzeltmesi nedeniyle 150. adımda çökmüştür (doğruluk \%87,0 $\rightarrow$ \%24,9, ortalama uzunluk 44 token); düzeltme kapatılınca eğitim kararlı hale gelmiştir. Ardından her iki yöntem için beşer ayarlık bir hiperparametre araması yapılmış ve seçilen ayarla her yöntem üç tohumla 250 adım eğitilmiştir. Sonuçlar Tablo~\ref{tab:gsm8k} ve Şekil~\ref{fig:gsm8k}'dadır.
+
+\begin{table}[t]
+  \centering
+  \caption{GSM8K test sonuçları (1319 soru $\times$ 8 çıktı, 250. adım, \%). Fark: eğitimsiz modele göre, eşleştirilmiş \%95 GA.}
+  \label{tab:gsm8k}
+  \begin{tabular}{lcccc}
+    \toprule
+    Yöntem & Tohum 42 & Tohum 43 & Tohum 44 & Ortalama $\pm$ ss \\
+    \midrule
+    Eğitimsiz & \multicolumn{3}{c}{82,4} & 82,4 \\
+    \grpo{} & 81,8 ($-0{,}5$) & 82,9 ($+0{,}5$) & 82,8 ($+0{,}5$) & 82,5 $\pm$ 0,6 \\
+    \grpotr{} & 58,5 ($-23{,}9$\anl) & 86,4 ($+4{,}0$\anl) & 84,1 ($+1{,}7$\anl) & 76,3 $\pm$ 15,5 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.8\linewidth]{sekil05_asil_gsm8k.pdf}
+  \caption{GSM8K: doğrulama doğruluğu ve öğrencinin önekten başarısı ($T = 128$). Çizgi üç tohum ortalaması, gölge en düşük ve en yüksek tohumdur.}
+  \label{fig:gsm8k}
+\end{figure}
+
+\grpotr{} iki tohumda testte anlamlı artış sağlamış ($+4{,}0$ ve $+1{,}7$), ancak bir tohumda çökmüştür ($-23{,}9$). Çöken koşuda 170. adımdan sonra çıktılar 100--160 tokena kısalmış ve cevap çıktıların \%84'ünde ilk 128 token içine girmiştir: önek cevaptan hemen önce kesildiğinde öğrenci sonucu bir adım uzaktan okuyabilmekte, böylece kısa çıktı ödüllendirilmektedir. Bu, sabit önekli ödülün sömürülebildiğinin ilk kanıtıdır. GSM8K'de soruların yaklaşık \%75'inde tüm çıktılar aynı ödülü aldığından gelişme payı da düşüktür. Bu iki nedenle ana deney MATH'e taşınmış ve literatürdeki karşılığı olan RLTR ile birlikte kontrollü bir karşılaştırma tasarlanmıştır.
+
+\section{MATH Sonuçları}
+
+\subsection{Öğrenme oranı seçimi}
+\label{sec:lr}
+
+Standart GRPO, tohum 42 ile üç öğrenme oranında 150 adım eğitilmiştir (Şekil~\ref{fig:lr}). $10^{-4}$ oranı 120. adımdan sonra bozulmuş ve doğruluk \%1,5'e düşmüştür. Kararlı iki oran arasında en yüksek doğrulama doğruluğu $3\cdot10^{-5}$'te elde edilmiş (67,0; eğitimsiz 63,8) ve $10^{-5}$ ondan anlamlı biçimde düşük çıktığından kural $3\cdot10^{-5}$'i seçmiştir. Bu oran tüm yöntemlere ek arama yapılmadan uygulanmıştır; seçim yalnızca standart GRPO'da yapıldığı için olası yanlılık karşılaştırma tabanının lehinedir.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.95\linewidth]{sekil06_math_lr_arama.pdf}
+  \caption{Öğrenme oranı araması (GRPO, MATH, tohum 42): doğrulama doğruluğu, eğitimdeki doğruluk ödülü ve ortalama çıktı uzunluğu.}
+  \label{fig:lr}
+\end{figure}
+
+\subsection{Doğrulama sonuçları}
+
+Tablo~\ref{tab:dogrulama} altı yöntemin doğrulama kümesindeki sonuçlarını, Şekil~\ref{fig:egriler} eğitim boyunca doğrulama doğruluğunu, çıktı uzunluğunu ve eğitimde sızıntı oranını göstermektedir.
+
+\begin{table}[t]
+  \centering
+  \caption{MATH doğrulama (500 soru $\times$ 4 çıktı, 150. adım, \%). Değerler üç tohum ortalamasıdır; doğruluk sütununda tohum değerleri 42 / 43 / 44 sırasıyla verilmiştir.}
+  \label{tab:dogrulama}
+  \begin{tabular}{lcccccc}
+    \toprule
+    Yöntem & Doğruluk & Tohumlar & R70 sızıntısız & T384 sızıntısız & Token & Bitmeyen \\
+    \midrule
+    Eğitimsiz & 63,8 & --- & 43,8 & 25,7 & 886 & 11,4 \\
+    \grpo{} & \textbf{67,1} & 67,0 / 67,8 / 66,6 & 45,3 & 25,9 & 886 & 11,7 \\
+    \rltr{} & 65,6 & 67,0 / 66,8 / 63,0 & 44,8 & \textbf{29,4} & 1054 & 21,3 \\
+    \fixed{} & 58,3 & 52,6 / 60,8 / 61,4 & 41,8 & 10,8 & 510 & 3,8 \\
+    \cltra{} & 65,3 & 65,8 / 63,1 / 67,0 & 44,6 & 23,8 & 825 & 10,8 \\
+    \cltr{} & 66,6 & 67,4 / 65,0 / 67,2 & \textbf{45,5} & 24,8 & 876 & 12,2 \\
+    \cltrpc{} & 66,5 & 64,6 / 68,6 / 66,2 & 45,3 & 27,2 & 899 & 11,2 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.98\linewidth]{sekil20_math_alti_kol.pdf}
+  \caption{Altı yöntem, MATH. Sol: doğrulama doğruluğu (üç tohum ortalaması; gölge en düşük ve en yüksek tohum). Orta: eğitimde ortalama çıktı uzunluğu. Sağ: eğitimde sızıntı oranı (sabit önekli yöntemde 384 token, diğerlerinde oransal önek). Orta ve sağ panellerde her tohum ayrı çizilmiştir.}
+  \label{fig:egriler}
+\end{figure}
+
+Standart GRPO üç tohumun üçünde de eğitimsiz modeli anlamlı biçimde geçmiştir ($+3{,}2$\anl, $+4{,}0$\anl, $+2{,}9$\anl). \fixed{} üç tohumda da eğitimsiz modelin altına düşmüş, \rltr{} ise bir tohumda (44) uzayıp doğruluk kaybetmiştir. Önerilen \cltr{} ve \cltrpc{} hiçbir tohumda sömürüye kaymamış; uzunluk, bitmeyen oranı ve sızıntı GRPO düzeyinde kalmıştır.
+
+\subsection{Test sonuçları: MATH-500}
+
+Tablo~\ref{tab:test} test sonuçlarını, Tablo~\ref{tab:fark} yöntemler arası eşleştirilmiş farkları vermektedir.
+
+\begin{table}[t]
+  \centering
+  \caption{MATH-500 test sonuçları (500 soru $\times$ 16 çıktı, 150. adım, üç tohum ortalaması, \%). Eğitimsize fark: eşleştirilmiş \%95 GA; \anl{} anlamlı.}
+  \label{tab:test}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lccccccc}
+    \toprule
+    Yöntem & Doğruluk & Eğitimsize fark & Tohumlar (fark) & Maj@16 & R70 sız. & T384 sız. & Token / bitmeyen \\
+    \midrule
+    Eğitimsiz & 71,6 & --- & --- & 82,4 & 49,8 & 22,8 & 777 / 8,8 \\
+    \grpo{} & \textbf{74,0} & $+2{,}4$ ($+1{,}6\,..\,{+}3{,}2$)\anl & $+2{,}1$\anl{} / $+3{,}1$\anl{} / $+1{,}9$\anl & \textbf{83,9} & 50,5 & 21,5 & 773 / 9,5 \\
+    \rltr{} & 73,1 & $+1{,}5$ ($+0{,}4\,..\,{+}2{,}6$)\anl & $+2{,}5$\anl{} / $+2{,}4$\anl{} / $-0{,}4$ & 83,4 & 49,1 & \textbf{26,6} & 933 / 18,0 \\
+    \fixed{} & 66,9 & $-4{,}8$ ($-6{,}2\,..\,{-}3{,}3$)\anl & $-11{,}7$\anl{} / $-1{,}4$ / $-1{,}1$ & 76,0 & 48,9 & 8,8 & 445 / 2,8 \\
+    \cltra{} & 71,5 & $-0{,}1$ ($-1{,}0\,..\,{+}0{,}8$) & $+0{,}0$ / $-2{,}4$\anl{} / $+2{,}0$\anl & 81,6 & 50,8 & 20,6 & 722 / 9,1 \\
+    \cltr{} & 73,3 & $+1{,}7$ ($+0{,}9\,..\,{+}2{,}5$)\anl & $+1{,}3$\anl{} / $+0{,}5$ / $+3{,}2$\anl & 83,3 & \textbf{51,0} & 21,5 & 759 / 9,6 \\
+    \cltrpc{} & 72,9 & $+1{,}3$ ($+0{,}6\,..\,{+}2{,}0$)\anl & $+0{,}9$\anl{} / $+2{,}0$\anl{} / $+0{,}9$ & 82,4 & 50,0 & 23,9 & 786 / 9,0 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[t]
+  \centering
+  \caption{MATH-500, yöntemler arası eşleştirilmiş farklar (üç tohum, puan, \%95 GA; \anl{} anlamlı).}
+  \label{tab:fark}
+  \begin{tabular}{lccc}
+    \toprule
+    Karşılaştırma & Doğruluk & R70 sızıntısız & T384 sızıntısız \\
+    \midrule
+    \rltr{} $-$ \grpo{} & $-0{,}9$ ($-1{,}8\,..\,{+}0{,}1$) & $-1{,}4$ ($-2{,}5\,..\,{-}0{,}3$)\anl & $+5{,}1$ ($+3{,}8\,..\,{+}6{,}4$)\anl \\
+    \fixed{} $-$ \grpo{} & $-7{,}1$ ($-8{,}6\,..\,{-}5{,}7$)\anl & $-1{,}6$ ($-3{,}3\,..\,{+}0{,}2$) & $-12{,}7$ ($-14{,}8\,..\,{-}10{,}7$)\anl \\
+    \cltra{} $-$ \grpo{} & $-2{,}5$ ($-3{,}3\,..\,{-}1{,}7$)\anl & $+0{,}3$ ($-0{,}7\,..\,{+}1{,}3$) & $-0{,}9$ ($-1{,}9\,..\,{+}0{,}1$) \\
+    \cltr{} $-$ \grpo{} & $-0{,}7$ ($-1{,}3\,..\,{-}0{,}1$)\anl & $+0{,}6$ ($-0{,}4\,..\,{+}1{,}6$) & $+0{,}0$ ($-0{,}9\,..\,{+}0{,}9$) \\
+    \cltrpc{} $-$ \grpo{} & $-1{,}1$ ($-1{,}7\,..\,{-}0{,}5$)\anl & $-0{,}5$ ($-1{,}5\,..\,{+}0{,}5$) & $+2{,}4$ ($+1{,}3\,..\,{+}3{,}5$)\anl \\
+    \midrule
+    \cltr{} $-$ \rltr{} & $+0{,}2$ ($-0{,}7\,..\,{+}1{,}1$) & $+1{,}9$ ($+0{,}7\,..\,{+}3{,}2$)\anl & $-5{,}1$ ($-6{,}3\,..\,{-}3{,}8$)\anl \\
+    \cltr{} $-$ \cltra{} & $+1{,}8$ ($+1{,}0\,..\,{+}2{,}5$)\anl & $+0{,}3$ ($-0{,}7\,..\,{+}1{,}3$) & $+1{,}0$ ($-0{,}1\,..\,{+}2{,}0$) \\
+    \cltrpc{} $-$ \cltr{} & $-0{,}4$ ($-0{,}9\,..\,{+}0{,}2$) & $-1{,}1$ ($-2{,}0\,..\,{-}0{,}1$)\anl & $+2{,}3$ ($+1{,}3\,..\,{+}3{,}4$)\anl \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Test sonuçları doğrulamayla tutarlıdır:
+\begin{itemize}
+  \item \textbf{Ödev koşulu.} Eğitim, \grpo{} ($+2{,}4$), \cltr{} ($+1{,}7$), \rltr{} ($+1{,}5$) ve \cltrpc{} ($+1{,}3$) için test doğruluğunu anlamlı biçimde artırmıştır. Görev tanımının birebir uygulaması olan \fixed{} doğruluğu anlamlı biçimde düşürmüş ($-4{,}8$), \cltra{} değiştirmemiştir.
+  \item \textbf{GRPO'ya göre.} Öğrenci ödüllü hiçbir yöntem doğrulukta GRPO'yu geçmemiştir. En yakın yöntem \cltr{}'dir ($-0{,}7$, küçük ama anlamlı). Maj@16'da da tablo aynıdır: \cltr{} ve \rltr{} GRPO'dan $-0{,}5$ puan geridedir ve fark anlamsızdır.
+  \item \textbf{RLTR'ye göre.} \cltr{}, doğrulukta \rltr{} ile aynı düzeydeyken $\tau = 0{,}7$ sızıntısız aktarımda \rltr{}'yi anlamlı biçimde geçmektedir ($+1{,}9$). \rltr{}'nin ham öğrenci başarısındaki üstünlüğü sızıntıdan ve uzamadan gelmektedir.
+  \item \textbf{Kısmi kredinin etkisi.} \cltrpc{}, ilk 384 tokenlık önekten sızıntısız aktarımda hem GRPO'yu ($+2{,}4$) hem \cltr{}'yi ($+2{,}3$) anlamlı biçimde geçmiştir; yani erken öneklerinde cevabı açık etmeden öğrenciyi doğru cevaba götüren çözümler üretmektedir. Bu ölçütte en yüksek değer \rltr{}'dedir; ancak \rltr{} bunu çıktıyı uzatarak (933 token, \%18 bitmeyen) elde etmiştir. \cltrpc{} ise uzunluğu GRPO düzeyinde tutmuştur.
+\end{itemize}
+
+\section{Analiz}
+
+\subsection{Üç sömürü yolu}
+\label{sec:somuru}
+
+\textbf{Sabit önek: cevabı öneğe taşıma.} Öğrenci ödülü yalnızca ilk 384 tokene baktığından, çıktı kısaldıkça cevap öneğin içine girer ve öğrenci ödülü kopyalamayla kazanılır. \fixed{} koşularında eğitim boyunca ortalama uzunluk yaklaşık 830 tokendan 350--630 tokena inmiş, eğitimdeki sızıntı oranı \%30'dan \%50--75'e çıkmıştır (Şekil~\ref{fig:egriler}). Doğruluk ağırlığı 0,1 olduğundan, öğrenci ödülündeki küçük bir artış doğruluktaki büyük kaybı telafi etmektedir. Doğrulamada sabit önekten ham öğrenci başarısı yalnızca hafifçe artarken (49,0 $\rightarrow$ 51,4) sızıntısız başarı 25,7'den 10,8'e düşmüştür; öğrenciye öğretilen bir şey yoktur, öğrenci cevabı kopyalamaktadır. GSM8K'de \grpotr{}'de görülen çöküş aynı mekanizmanın farklı bir sızıntı kuralı altındaki tekrarıdır.
+
+\textbf{Oransal önek: uzatma ve kesilme.} Önek çıktıyla orantılı olduğundan kısalmak işe yaramaz. Bunun yerine, azami uzunlukta kesilen ve dolayısıyla yanlış sayılan bir çıktının \%70'i, öğrenciyi doğru cevaba götüren uzun bir akıl yürütme olabilir ve tam öğrenci ödülü alır. Doğruluk ağırlığı 0,1 olduğu için bu çıktılar cezalandırılmaz: testte bitmeyen oranı GRPO'daki \%9,5'ten \%18,0'e, ortalama uzunluk 773'ten 933 tokena çıkmıştır. \rltr{}'nin $\tau = 0{,}7$ ham öğrenci başarısı GRPO'dan $+3{,}1$ puan yüksektir, ancak sızıntı ayıklanınca GRPO'nun $1{,}4$ puan altına düşmektedir.
+
+\textbf{Sızıntı denetimi altında: sıkıştırma.} \cltra{}, öğrenci ödülünü doğru ve sızıntısız çözümlerle sınırladığı için ilk iki sömürüyü kapatmıştır. Ancak tohum 43'te yeni bir yol ortaya çıkmıştır: model, kesilme riskini sıfırlayan ve oransal önekten kalan işi azaltan kısa, yoğun çözümlere kaymış (doğrulamada 553 token, \%0,3 bitmeyen), doğru çözümlerdeki sızıntı oranı değişmemiş, doğruluk ise eğitimsiz düzeye inmiştir. Diğer iki tohumda bu sürüklenme görülmemiştir. Doğruluk ağırlığı 1,0'a çıkarıldığında (\cltr{}) hiçbir tohumda sıkıştırma oluşmamış ve test doğruluğu \cltra{}'ya göre $1{,}8$ puan artmıştır.
+
+Üç sömürünün ortak kaynağı, dondurulmuş bir öğrenciyle ölçülen aktarımın çıktının \emph{biçimi} (uzunluk, cevabın konumu) üzerinden ucuzca yükseltilebilen bir vekil ölçüt olmasıdır. Öğrenci ödülü doğruluktan ve sızıntıdan bağımsız verildiğinde politika bu ucuz yolu bulmaktadır.
+
+\subsection{Neden standart GRPO geçilemedi?}
+
+\textbf{Sinyal nereye gidiyor?} Eğitimde ödül varyansı sıfır olan grupların oranı GRPO'da \%59 iken \cltr{}'de \%28, \cltrpc{}'de \%26--28'dir. Öğrenci ödülünün eklediği sinyalin neredeyse tamamı, sekiz çıktısının hepsi doğru olan kolay sorulardan gelmektedir (Şekil~\ref{fig:grup}). Bu gruplarda doğruluk farkı yoktur; gradyan yalnızca doğru çözümleri öğrenci başarısına göre sıralar. Yöntem öğretilebilirliği, doğruluğun zaten çözüldüğü sorularda optimize etmektedir.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.92\linewidth]{sekil13_grup_sinyali.pdf}
+  \caption{Öğrenci ödülünün GRPO gruplarında ürettiği sinyal. Ek sinyalin büyük kısmı tümü doğru gruplardan gelir; tümü yanlış gruplarda kısmi kredi sinyal üretir, ancak öğrencinin bu öneklerden başarısı düşüktür.}
+  \label{fig:grup}
+\end{figure}
+
+\textbf{Sinyal tavanda ve soruya bağlı.} Doğru ve sızıntısız çözümlerde öğrencinin $\tau = 0{,}7$ önekten başarısı eğitimsiz modelde zaten 0,79'dur ve eğitimle değişmemiştir (\cltr{}, tohum 44: 0,78). Bu başarının varyansının \%65--71'i sorular arasındadır; soru içindeki kalan kısmın önemli bölümü ise $K = 4$ denemeden kaynaklanan örnekleme gürültüsüdür. Üreticinin yazım biçimiyle denetleyebileceği pay küçüktür.
+
+\textbf{Hedef nitelik öğrenilmedi.} Hiçbir yöntem $\tau = 0{,}7$ sızıntısız aktarımı eğitimsiz modele göre anlamlı biçimde artırmamıştır (49,8 $\rightarrow$ 48,9--51,0; en yüksek artış \cltr{}'de $+1{,}2$, \%95 GA $-0{,}1\,..\,{+}2{,}6$). Öğretilebilirliğin meşru yoldan artırılması bu kurulumda gözlenmemiş, artış yalnızca sömürü yollarıyla elde edilmiştir.
+
+Bu üç gözlem birlikte, öğrenci ödülünün GRPO'nun grup içi normalizasyonu altında ya nötr (\cltr{}) ya da zararlı (diğer yöntemler) olduğunu açıklamaktadır: ek sinyal zor sorulara gitmemekte, gittiği yerde de çoğunlukla gürültü taşımaktadır.
+
+\subsection{Yanlış çözümlere kısmi kredi}
+
+\cltrpc{}, tümü yanlış gruplara sinyal taşımak için tasarlanmıştır. Ancak sıfır varyanslı grup oranı \cltr{}'deki \%28'den yalnızca \%26--28'e inmiştir. Eğitimde yanlış çözümlerin \%18--20'si öğrenciye gönderilmiş, öğrenci bu öneklerden yalnızca \%9--10 oranında doğru cevaba ulaşmıştır. Eklenen sinyal hem az hem gürültülüdür; doğruluğa katkısı olmamış (\cltr{}'ye göre $-0{,}4$, anlamsız), erken öneklerin sızıntısız öğreticiliğini ise artırmıştır. Tohumlar arası fark bu yöntemde belirgindir (doğrulamada 64,6 / 68,6 / 66,2).
+
+\section{Sınırlılıklar}
+
+\begin{itemize}
+  \item \textbf{Ölçek.} Tek bir model çifti (Qwen3-1.7B / 0.6B), LoRA ve 150 adımlık eğitim kullanılmıştır. Güncellemenin toplam büyüklüğü RLTR makalesindeki tam ince ayarın küçük bir kesridir; daha uzun eğitimde ya da daha güçlü veya üreticiden daha farklı bir öğrenciyle sonuç değişebilir.
+  \item \textbf{Öğrenci ödülünün gürültüsü.} $K = 4$ deneme ve her çıktı için ayrı çekilen $\tau$, grup içi öğrenci ödülü farkına gürültü ekler. Grup içinde ortak $\tau$ ya da daha büyük $K$ bu gürültüyü azaltabilir; adil karşılaştırma için tüm öğrenci ödüllü yöntemlere uygulanması gerektiğinden bu çalışmada denenmemiştir.
+  \item \textbf{Hiperparametreler.} Öğrenme oranı yalnızca GRPO'da seçilmiş; $\lambda$, $\beta$ ve önek aralığı için ayrıntılı bir duyarlılık taraması yapılmamıştır.
+  \item \textbf{Sızıntı tanımı.} Kalıp ve değer eşleşmesine dayanan sızıntı tespiti, cevabın ara adımda meşru olarak geçtiği bazı çözümleri de sızıntılı sayabilir.
+  \item \textbf{İstatistiksel güç.} Yöntem başına üç tohum vardır; tohumlar arası varyansın büyük olduğu yöntemlerde (\fixed{}, \cltra{}, \cltrpc{}) sonuçlar ek tohumlarla daralabilir.
+\end{itemize}
+
+\section{Sonuç}
+
+Bu çalışmada, dondurulmuş bir öğrencinin çıktı öneğinden devam başarısını ödüllendiren GRPO, küçük ölçekte ve kontrollü koşullarda altı yöntemle incelenmiştir. Görev tanımındaki sabit önekli ödül ve literatürdeki oransal önekli RLTR ödülü, öğrenci başarısını doğruluktan ve sızıntıdan bağımsız verdikleri için iki farklı yoldan sömürülmüştür. Öğrenci ödülünü yalnızca doğru ve sızıntısız çözümlere veren CLTR ve yanlış çözümlere kısmi kredi veren CLTR-PC bu sömürüleri kapatmış, test başarısını eğitimsiz modele göre anlamlı biçimde artırmış ve CLTR-PC erken öneklerden sızıntısız aktarımda standart GRPO'yu geçmiştir. Ancak doğrulukta standart GRPO geçilememiştir. Analiz bunun nedenini, öğrenci ödülünün ek sinyalinin büyük kısmının kolay sorulara gitmesi ve öğrencinin önekten başarısının ağırlıklı olarak sorunun zorluğuyla belirlenmesi olarak ortaya koymaktadır.
+
+Gelecek çalışmalar için üç yön öne çıkmaktadır: öğrenci ödülünün gürültüsünü grup içi ortak önek oranı ve daha çok denemeyle azaltmak, sinyali tümü yanlış gruplara taşıyacak daha güçlü bir kısmi kredi tasarlamak ve sonuçların daha büyük model çiftlerinde ve daha uzun eğitimde geçerliliğini sınamak.
+
+\section*{Kod ve Veri Erişimi}
+
+Kod, deney yapılandırmaları, karar kayıtları, sonuç tabloları ve şekiller \GITHUB{} adresinde paylaşılmıştır.
+
+\bibliographystyle{IEEEtran}
+\bibliography{kaynakca}
+
+\appendices
+
+\section{Yöntem Başına Akış Şemaları}
+\label{app:semalar}
+
+Şekil~\ref{fig:s-grpo}--\ref{fig:s-pc}, her yöntemin bir eğitim adımında veriyle ne yaptığını aynı şablonla gösterir. GRPO'dan farklı adımlar turuncu çerçeveyle, RLTR'den farklı adımlar $\bigstar$ ile işaretlenmiştir. Her şemanın altında aynı dört örnek çıktının o yöntemde aldığı toplam ödül $r_i$ ve grup avantajı $A_i$ hesaplanmıştır; böylece yöntemlerin aynı çıktıları nasıl farklı ödüllendirdiği doğrudan karşılaştırılabilir.
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[width=0.95\linewidth]{sekil14_yontem_grpo.pdf}
+  \caption{\grpo{}: bir eğitim adımı.}
+  \label{fig:s-grpo}
+  \vspace{4mm}
+  \includegraphics[width=0.95\linewidth]{sekil15_yontem_rltr.pdf}
+  \caption{\rltr{}: bir eğitim adımı. En yüksek avantajı cevabı önekte görünen çıktı alır ve kesilmiş yanlış çıktı, bitmiş yanlıştan yüksek ödüllenir.}
+  \label{fig:s-rltr}
+\end{figure}
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[width=0.95\linewidth]{sekil16_yontem_sabit.pdf}
+  \caption{\fixed{}: bir eğitim adımı.}
+  \label{fig:s-fixed}
+  \vspace{4mm}
+  \includegraphics[width=0.95\linewidth]{sekil17_yontem_onerilen.pdf}
+  \caption{\cltra{}: bir eğitim adımı.}
+  \label{fig:s-cltra}
+\end{figure}
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[width=0.95\linewidth]{sekil18_yontem_varyant.pdf}
+  \caption{\cltr{}: bir eğitim adımı.}
+  \label{fig:s-cltr}
+  \vspace{4mm}
+  \includegraphics[width=0.95\linewidth]{sekil19_yontem_kismi.pdf}
+  \caption{\cltrpc{}: bir eğitim adımı.}
+  \label{fig:s-pc}
+\end{figure}
+
+\FloatBarrier
+\section{Uygulama Ayrıntıları}
+
+\textbf{Cevap denetimi.} Sembolik denetim (Math-Verify) bazı model çıktılarında sonu gelmeyen büyük tamsayı hesaplarına girip belleği doldurabildiğinden, ayrı bir süreçte 10 saniye sınırıyla çalıştırılmıştır; süre aşılırsa cevap yanlış sayılır.
+
+\textbf{Önem örneklemesi düzeltmesi.} TRL'nin vLLM ile üretilen ve eğitilen modelin olasılıkları arasındaki farkı düzelten önem örneklemesi seçeneği, ağırlığın zamanla küçülüp uzun çıktıları bastırması nedeniyle GSM8K taban çizgisinin çökmesine yol açmış ve tüm deneylerde kapatılmıştır.
+
+\textbf{Bellek ve hız.} Üretici vLLM motoru ve öğrenci sunucusu uyku modunda çalıştırılarak eğitim adımı sırasında GPU belleğini boşaltır; bu, adım süresini standart GRPO'da 105'ten 62 saniyeye, öğrenci ödüllü yöntemlerde 160--220'den yaklaşık 100 saniyeye indirmiştir ve sonuçları etkilemez.
+
+\textbf{Karar kaydı.} Tüm seçim kuralları ve yöntem kararları, sonuçlardan önce zaman damgasıyla bir karar dosyasına yazılmıştır (depoda \texttt{kosular/kararlar.jsonl}).
+
+\end{document}

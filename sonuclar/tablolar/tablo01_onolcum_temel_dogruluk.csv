@@ -1,0 +1,7 @@
+veri,model,mod,soru,örnek/soru,doğruluk_%,GA95,karışık_soru_%,token_medyan,token_p90,tamamlanmayan_%
+GSM8K,Qwen3-1.7B (üretici),dusunmesiz,300,8,85.7,82.4-88.8,23.0,257,404,0.0
+GSM8K,Qwen3-1.7B (üretici),dusunmeli,100,1,94.0,89.0-98.0,,1493,4216,2.0
+GSM8K,Qwen3-0.6B (öğrenci),dusunmesiz,300,4,62.5,58.3-66.7,47.7,224,367,
+MATH (zorluk 3-5),Qwen3-1.7B (üretici),dusunmesiz,300,8,63.5,59.1-67.9,47.3,640,2048,11.5
+MATH (zorluk 3-5),Qwen3-1.7B (üretici),dusunmeli,100,1,79.0,71.0-87.0,,3811,8192,22.0
+MATH (zorluk 3-5),Qwen3-0.6B (öğrenci),dusunmesiz,300,4,37.3,33.0-41.7,42.7,550,1422,

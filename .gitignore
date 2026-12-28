@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+kosular/*/kontrol/
+kosular/*/checkpoint-*/
+sonuclar/ham/
+*.aux
+*.log
